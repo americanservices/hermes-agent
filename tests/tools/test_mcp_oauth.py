@@ -14,6 +14,7 @@ from tools.mcp_oauth import (
     _find_free_port,
     _can_open_browser,
     _public_callback_path,
+    _public_base_url,
     _prepare_public_callback,
     _make_public_callback_handler,
     _pending_path,
@@ -240,6 +241,10 @@ class TestOAuthPortSharing:
 
 
 class TestPublicCallbackMode:
+    def test_public_base_url_treats_disabled_values_as_empty(self, monkeypatch):
+        monkeypatch.setenv("HERMES_MCP_OAUTH_PUBLIC_BASE_URL", "disabled")
+        assert _public_base_url() == ""
+
     def test_public_callback_path_uses_sanitized_server_name(self):
         assert _public_callback_path("Takeoff Prod") == "/mcp/oauth/callback/takeoff-prod"
 

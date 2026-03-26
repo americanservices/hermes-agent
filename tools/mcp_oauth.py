@@ -153,6 +153,8 @@ def _callback_timeout_seconds() -> float:
 
 def _public_base_url() -> str:
     value = os.environ.get("HERMES_MCP_OAUTH_PUBLIC_BASE_URL", "").strip()
+    if value.lower() in {"", "0", "false", "off", "disabled", "none"}:
+        return ""
     return value.rstrip("/")
 
 
