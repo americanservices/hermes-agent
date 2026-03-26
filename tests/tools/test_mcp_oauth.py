@@ -67,6 +67,20 @@ class TestHermesTokenStorage:
         client_path = tmp_path / "mcp-tokens" / "test-server.client.json"
         assert client_path.exists()
 
+    def test_client_info_uses_json_mode(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        storage = HermesTokenStorage("test-server")
+
+        mock_client = MagicMock()
+        mock_client.model_dump.return_value = {
+            "client_id": "hermes-123",
+            "client_secret": "secret",
+        }
+
+        asyncio.run(storage.set_client_info(mock_client))
+
+        mock_client.model_dump.assert_called_once_with(mode="json", exclude_none=True)
+
     def test_remove_cleans_up(self, tmp_path, monkeypatch):
         monkeypatch.setenv("HERMES_HOME", str(tmp_path))
         storage = HermesTokenStorage("test-server")
