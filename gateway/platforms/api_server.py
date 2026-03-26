@@ -397,6 +397,44 @@ class APIServerAdapter(BasePlatformAdapter):
         """GET /health — simple health check."""
         return web.json_response({"status": "ok", "platform": "hermes-agent"})
 
+    async def _handle_mcp_oauth_callback(self, request: "web.Request") -> "web.Response":
+        """GET /mcp/oauth/callback/{server_name} — finish deployed MCP OAuth."""
+        from tools.mcp_oauth import store_public_oauth_callback
+
+        server_name = request.match_info.get("server_name", "")
+        code = request.query.get("code")
+        state = request.query.get("state")
+        error = request.query.get("error")
+        error_description = request.query.get("error_description")
+
+        if not server_name:
+            return web.Response(status=400, text="Missing MCP server name.")
+
+        accepted = store_public_oauth_callback(
+            server_name,
+            code=code,
+            state=state,
+            error=error,
+            error_description=error_description,
+        )
+        if not accepted:
+            return web.Response(
+                status=404,
+                text="No active OAuth login was waiting for this MCP server.",
+            )
+
+        if error:
+            message = error_description or error
+            return web.Response(
+                status=400,
+                text=f"OAuth authorization failed: {message}",
+            )
+
+        return web.Response(
+            text="Authorization complete. You can close this tab.",
+            content_type="text/plain",
+        )
+
     async def _handle_models(self, request: "web.Request") -> "web.Response":
         """GET /v1/models — return hermes-agent as an available model."""
         auth_err = self._check_auth(request)
@@ -1180,6 +1218,7 @@ class APIServerAdapter(BasePlatformAdapter):
             self._app = web.Application(middlewares=mws)
             self._app["api_server_adapter"] = self
             self._app.router.add_get("/health", self._handle_health)
+            self._app.router.add_get("/mcp/oauth/callback/{server_name}", self._handle_mcp_oauth_callback)
             self._app.router.add_get("/v1/models", self._handle_models)
             self._app.router.add_post("/v1/chat/completions", self._handle_chat_completions)
             self._app.router.add_post("/v1/responses", self._handle_responses)

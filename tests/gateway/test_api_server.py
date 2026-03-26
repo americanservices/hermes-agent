@@ -217,6 +217,7 @@ def _create_app(adapter: APIServerAdapter) -> web.Application:
     app = web.Application(middlewares=[cors_middleware])
     app["api_server_adapter"] = adapter
     app.router.add_get("/health", adapter._handle_health)
+    app.router.add_get("/mcp/oauth/callback/{server_name}", adapter._handle_mcp_oauth_callback)
     app.router.add_get("/v1/models", adapter._handle_models)
     app.router.add_post("/v1/chat/completions", adapter._handle_chat_completions)
     app.router.add_post("/v1/responses", adapter._handle_responses)
@@ -250,6 +251,33 @@ class TestHealthEndpoint:
             data = await resp.json()
             assert data["status"] == "ok"
             assert data["platform"] == "hermes-agent"
+
+
+class TestMcpOauthCallbackEndpoint:
+    @pytest.mark.asyncio
+    async def test_callback_requires_pending_attempt(self, adapter):
+        app = _create_app(adapter)
+        async with TestClient(TestServer(app)) as cli:
+            resp = await cli.get("/mcp/oauth/callback/takeoff?code=abc123&state=xyz789")
+            assert resp.status == 404
+
+    @pytest.mark.asyncio
+    async def test_callback_completes_pending_attempt(self, adapter, tmp_path, monkeypatch):
+        from tools.mcp_oauth import _prepare_public_callback, _pending_path
+
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        _prepare_public_callback("takeoff")
+
+        app = _create_app(adapter)
+        async with TestClient(TestServer(app)) as cli:
+            resp = await cli.get("/mcp/oauth/callback/takeoff?code=abc123&state=xyz789")
+            assert resp.status == 200
+            assert "Authorization complete" in await resp.text()
+
+        payload = json.loads(_pending_path("takeoff").read_text())
+        assert payload["status"] == "complete"
+        assert payload["code"] == "abc123"
+        assert payload["state"] == "xyz789"
 
 
 # ---------------------------------------------------------------------------

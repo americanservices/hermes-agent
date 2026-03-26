@@ -1,9 +1,9 @@
 """Tests for tools/mcp_oauth.py — thin OAuth adapter over MCP SDK."""
 
+import asyncio
 import json
 import os
-from pathlib import Path
-from unittest.mock import patch, MagicMock, AsyncMock
+from unittest.mock import patch, MagicMock
 
 import pytest
 
@@ -13,6 +13,11 @@ from tools.mcp_oauth import (
     remove_oauth_tokens,
     _find_free_port,
     _can_open_browser,
+    _public_callback_path,
+    _prepare_public_callback,
+    _make_public_callback_handler,
+    _pending_path,
+    store_public_oauth_callback,
 )
 
 
@@ -218,6 +223,35 @@ class TestOAuthPortSharing:
         assert mod._oauth_port is not None
         assert isinstance(mod._oauth_port, int)
         assert 1024 <= mod._oauth_port <= 65535
+
+
+class TestPublicCallbackMode:
+    def test_public_callback_path_uses_sanitized_server_name(self):
+        assert _public_callback_path("Takeoff Prod") == "/mcp/oauth/callback/takeoff-prod"
+
+    @pytest.mark.asyncio
+    async def test_public_callback_handler_reads_stored_result(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        monkeypatch.setenv("HERMES_MCP_OAUTH_TIMEOUT_SECONDS", "2")
+
+        _prepare_public_callback("takeoff")
+        wait_for_callback = _make_public_callback_handler("takeoff")
+
+        async def _complete():
+            await asyncio.sleep(0.05)
+            assert store_public_oauth_callback("takeoff", code="abc123", state="xyz789") is True
+
+        task = asyncio.create_task(_complete())
+        code, state = await wait_for_callback()
+        await task
+
+        assert code == "abc123"
+        assert state == "xyz789"
+        assert not _pending_path("takeoff").exists()
+
+    def test_store_public_callback_requires_pending_attempt(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+        assert store_public_oauth_callback("takeoff", code="abc123", state="xyz789") is False
 
 
 class TestRemoveOAuthTokens:
